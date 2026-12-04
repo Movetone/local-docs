@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder --mac --dir -c.mac.identity=null --publish never
+      - name: Test the packaged app
+        run: |
+          executable=$(find release -path '*/Contents/MacOS/Local Docs' -type f -print -quit)
+          test -n "$executable"
+          npm run test:desktop -- "$PWD/$executable"

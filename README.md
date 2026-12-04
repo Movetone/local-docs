@@ -1,4 +1,18 @@
-# Local Docs
+# Editorial Studio
+
+Локальный редактор статей для macOS на базе Local Docs. Первый срез включает библиотеку статей, поиск по названию, обратимый архив, режим фокуса и счётчик текста.
+
+```bash
+npm ci
+npm run build
+npm run start:electron
+```
+
+Проверки запускаются через `npm run typecheck`, `npm test` и `npm run test:desktop` после сборки. Desktop smoke использует временный профиль и тестовые файлы. Выбор основы и состояние приёмки описаны в [аудите](docs/EDITORIAL_STUDIO_AUDIT.md).
+
+---
+
+## Local Docs
 
 **Local Docs** (`local-docs`) is a local-first document editor inspired by cloud word processors, built for privacy and offline-friendly workflows. Create rich-text documents, autosave drafts on your machine, and export to DOCX or PDF without sending content to a hosted service.
 

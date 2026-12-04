@@ -37,7 +37,9 @@
     "dev:electron:runner": "wait-on http://127.0.0.1:5173 && tsc && tsc -p electron/tsconfig.json && cross-env NODE_ENV=development electron .",
     "start:electron": "electron .",
     "dist": "npm run build && electron-builder",
-    "typecheck": "tsc --noEmit && tsc -p electron/tsconfig.json --noEmit && npm run typecheck --workspace client"
+    "typecheck": "tsc --noEmit && tsc -p electron/tsconfig.json --noEmit && npm run typecheck --workspace client",
+    "test": "tsx --test tests/*.test.ts",
+    "test:desktop": "node tests/desktop-smoke.mjs"
   },
   "build": {
     "appId": "com.localdocs.app",
@@ -82,6 +84,7 @@
     "cross-env": "^7.0.3",
     "electron": "^36.3.2",
     "electron-builder": "^26.0.12",
+    "playwright-core": "1.65.2",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
     "wait-on": "^8.0.3"
