@@ -1,35 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { createDocument, deleteDocument, listDocuments } from "../api/documents";
-import { DocsHomeHeader } from "../components/docs/DocsHomeHeader";
-import { DocsLogoIcon, IconBlankDoc, IconGridView, IconMoreVert, IconViewList } from "../components/icons/DocsIcons";
+import { createDocument, listDocuments, updateDocument } from "../api/documents";
 import type { DocumentSummary } from "../types/document";
 
-function formatRelativeDate(value: string): string {
-  const date = new Date(value);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMinutes = Math.floor(diffMs / 60000);
-
-  if (diffMinutes < 1) {
-    return "Just now";
-  }
-
-  if (diffMinutes < 60) {
-    return `${diffMinutes} min ago`;
-  }
-
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) {
-    return `${diffHours} hour${diffHours === 1 ? "" : "s"} ago`;
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-  }).format(date);
-}
+const dateFormat = new Intl.DateTimeFormat("ru", { dateStyle: "medium", timeStyle: "short" });
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -37,172 +12,85 @@ export function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  const [moving, setMoving] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [showArchive, setShowArchive] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function loadDocuments() {
-      try {
-        setLoading(true);
-        setError(null);
-        const response = await listDocuments();
-        if (!cancelled) {
-          setDocuments(response.documents);
-        }
-      } catch (loadError) {
-        if (!cancelled) {
-          setError(loadError instanceof Error ? loadError.message : "Failed to load documents");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadDocuments();
-
-    return () => {
-      cancelled = true;
-    };
+    let active = true;
+    listDocuments()
+      .then(({ documents }) => { if (active) setDocuments(documents); })
+      .catch((error: Error) => { if (active) setError(error.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
-  const filteredDocuments = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    if (!query) {
-      return documents;
-    }
-
-    return documents.filter((document) => document.title.toLowerCase().includes(query));
-  }, [documents, searchQuery]);
-
-  async function handleCreateDocument() {
+  async function createArticle() {
+    setCreating(true);
+    setError(null);
     try {
-      setCreating(true);
-      setError(null);
-      const response = await createDocument();
-      navigate(`/doc/${response.document.id}`);
-    } catch (createError) {
-      setError(createError instanceof Error ? createError.message : "Failed to create document");
+      const { document } = await createDocument("Без названия");
+      navigate(`/doc/${document.id}`);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Не удалось создать статью");
     } finally {
       setCreating(false);
     }
   }
 
-  async function handleDeleteDocument(id: string) {
-    if (!window.confirm("Move to trash?")) {
-      return;
-    }
-
+  async function moveArticle(article: DocumentSummary) {
+    setMoving(article.id);
+    setError(null);
     try {
-      await deleteDocument(id);
-      setDocuments((current) => current.filter((document) => document.id !== id));
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Failed to delete document");
+      const { document } = await updateDocument(article.id, { archived: !article.archived });
+      setDocuments((current) => [document, ...current.filter(({ id }) => id !== article.id)]);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Не удалось переместить статью");
+    } finally {
+      setMoving(null);
     }
   }
 
+  const filtered = documents.filter((article) =>
+    Boolean(article.archived) === showArchive &&
+    article.title.toLocaleLowerCase("ru").includes(query.trim().toLocaleLowerCase("ru")),
+  );
+
   return (
-    <div className="docs-home">
-      <DocsHomeHeader onSearchChange={setSearchQuery} searchQuery={searchQuery} />
-
-      <main className="docs-home-main">
-        <section className="docs-template-section">
-          <h2 className="docs-section-title">Start a new document</h2>
-          <div className="docs-template-row">
-            <button
-              className="docs-template-card"
-              disabled={creating}
-              onClick={() => void handleCreateDocument()}
-              type="button"
-            >
-              <IconBlankDoc className="docs-template-preview" />
-              <span className="docs-template-label">{creating ? "Creating..." : "Blank"}</span>
-            </button>
-          </div>
-        </section>
-
-        <section className="docs-recent-section">
-          <div className="docs-recent-header">
-            <h2 className="docs-section-title">Recent documents</h2>
-            <div className="docs-view-toggle">
-              <button
-                aria-label="List view"
-                className={viewMode === "list" ? "docs-view-button active" : "docs-view-button"}
-                onClick={() => setViewMode("list")}
-                type="button"
-              >
-                <IconViewList />
+    <main className="article-library">
+      <aside className="article-library-sidebar" aria-label="Разделы библиотеки">
+        <div className="article-library-brand">Editorial Studio</div>
+        <button type="button" aria-pressed={!showArchive} onClick={() => setShowArchive(false)}>Мои статьи</button>
+        <button type="button" aria-pressed={showArchive} onClick={() => setShowArchive(true)}>Архив</button>
+      </aside>
+      <section className="article-library-content">
+        <header className="article-library-header">
+          <h1>{showArchive ? "Архив" : "Мои статьи"}</h1>
+          <button className="article-library-create" type="button" disabled={creating} onClick={() => void createArticle()}>
+            Новая статья
+          </button>
+        </header>
+        <input aria-label="Поиск по названию" className="article-library-search" type="search"
+          placeholder="Поиск по названию" value={query} onChange={(event) => setQuery(event.target.value)} />
+        {error && <div className="docs-banner error" role="alert">{error}</div>}
+        {loading && <p className="docs-muted" role="status">Загрузка статей…</p>}
+        {!loading && !error && !filtered.length && (
+          <p className="docs-muted">{query.trim() ? "Статьи не найдены" : showArchive ? "Архив пуст" : "У вас пока нет статей"}</p>
+        )}
+        <ul className="article-library-list">
+          {filtered.map((article) => (
+            <li key={article.id}>
+              <Link to={`/doc/${article.id}`}>
+                <span>{article.title}</span>
+                <time dateTime={article.updatedAt}>{dateFormat.format(new Date(article.updatedAt))}</time>
+              </Link>
+              <button type="button" disabled={moving !== null} onClick={() => void moveArticle(article)}>
+                {article.archived ? "Восстановить" : "В архив"}
               </button>
-              <button
-                aria-label="Grid view"
-                className={viewMode === "grid" ? "docs-view-button active" : "docs-view-button"}
-                onClick={() => setViewMode("grid")}
-                type="button"
-              >
-                <IconGridView />
-              </button>
-            </div>
-          </div>
-
-          {error ? <div className="docs-banner error">{error}</div> : null}
-          {loading ? <p className="docs-muted">Loading documents...</p> : null}
-
-          {!loading && filteredDocuments.length === 0 ? (
-            <div className="docs-empty-recent">
-              <DocsLogoIcon className="docs-empty-icon" />
-              <p>No recent documents. Create a blank document to get started.</p>
-            </div>
-          ) : null}
-
-          {!loading && filteredDocuments.length > 0 && viewMode === "list" ? (
-            <div className="docs-table">
-              <div className="docs-table-head">
-                <span>Name</span>
-                <span>Owner</span>
-                <span>Last modified</span>
-                <span aria-hidden="true" className="docs-table-actions-head" />
-              </div>
-              {filteredDocuments.map((document) => (
-                <div className="docs-table-row" key={document.id}>
-                  <Link className="docs-table-name" to={`/doc/${document.id}`}>
-                    <DocsLogoIcon className="docs-row-icon" />
-                    <span>{document.title}</span>
-                  </Link>
-                  <span className="docs-table-owner">me</span>
-                  <span className="docs-table-modified">{formatRelativeDate(document.updatedAt)}</span>
-                  <button
-                    aria-label={`More actions for ${document.title}`}
-                    className="docs-icon-button docs-row-menu"
-                    onClick={() => void handleDeleteDocument(document.id)}
-                    type="button"
-                  >
-                    <IconMoreVert />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
-          {!loading && filteredDocuments.length > 0 && viewMode === "grid" ? (
-            <div className="docs-grid">
-              {filteredDocuments.map((document) => (
-                <Link className="docs-grid-card" key={document.id} to={`/doc/${document.id}`}>
-                  <div className="docs-grid-preview">
-                    <IconBlankDoc className="docs-grid-preview-icon" />
-                  </div>
-                  <div className="docs-grid-meta">
-                    <span className="docs-grid-title">{document.title}</span>
-                    <span className="docs-grid-date">{formatRelativeDate(document.updatedAt)}</span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          ) : null}
-        </section>
-      </main>
-    </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </main>
   );
 }

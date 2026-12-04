@@ -1,12 +1,9 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 
 import type { SaveState } from "../../types/document";
 import {
-  DocsLogoIcon,
   IconCloudDone,
-  IconMenu,
 } from "../icons/DocsIcons";
 
 interface MenuAction {
@@ -28,20 +25,22 @@ interface DocsEditorChromeProps {
   onNewDocument: () => void;
   onOpenHome: () => void;
   toolbar: ReactNode;
+  focusMode: boolean;
+  onToggleFocus: () => void;
 }
 
 function saveLabel(state: SaveState): string {
   switch (state) {
     case "autosaving":
-      return "Saving draft...";
+      return "Сохранение…";
     case "autosaved":
-      return "Draft saved locally";
+      return "Сохранено на этом Mac";
     case "dirty":
-      return "Unsaved changes";
+      return "Есть несохранённые изменения";
     case "error":
-      return "Autosave failed";
+      return "Ошибка сохранения";
     default:
-      return "Draft";
+      return "Черновик";
   }
 }
 
@@ -58,6 +57,8 @@ export function DocsEditorChrome({
   onNewDocument,
   onOpenHome,
   toolbar,
+  focusMode,
+  onToggleFocus,
 }: DocsEditorChromeProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -79,7 +80,7 @@ export function DocsEditorChrome({
         return;
       }
 
-      const key = event.key.toLowerCase();
+      const key = event.code.startsWith("Key") ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
       if (key === "s" && event.shiftKey) {
         event.preventDefault();
         onSaveAsDocx();
@@ -103,63 +104,58 @@ export function DocsEditorChrome({
   }, [onNewDocument, onOpenFile, onPrintPreview, onSaveAsDocx, onSaveDraft]);
 
   const fileActions: MenuAction[] = [
-    { label: "New", shortcut: "Ctrl+N", onClick: onNewDocument },
-    { label: "Open...", shortcut: "Ctrl+O", onClick: onOpenFile },
-    { label: "Save draft", shortcut: "Ctrl+S", onClick: onSaveDraft },
-    { label: "Save as DOCX...", shortcut: "Ctrl+Shift+S", onClick: onSaveAsDocx },
-    { label: "Export PDF...", onClick: onExportPdf },
-    { label: "Print preview", shortcut: "Ctrl+P", onClick: onPrintPreview },
+    { label: "Новая статья", shortcut: "Ctrl+N", onClick: onNewDocument },
+    { label: "Импортировать…", shortcut: "Ctrl+O", onClick: onOpenFile },
+    { label: "Сохранить", shortcut: "Ctrl+S", onClick: onSaveDraft },
+    { label: "Сохранить DOCX…", shortcut: "Ctrl+Shift+S", onClick: onSaveAsDocx },
+    { label: "Экспорт PDF…", onClick: onExportPdf },
+    { label: "Предпросмотр печати", shortcut: "Ctrl+P", onClick: onPrintPreview },
   ];
 
   const formatActions: MenuAction[] = [
-    { label: "Page margins...", onClick: onOpenMargins },
+    { label: "Поля страницы…", onClick: onOpenMargins },
   ];
 
   const menus = [
-    { name: "File", actions: fileActions },
-    { name: "Edit", actions: [] },
-    { name: "View", actions: [] },
-    { name: "Insert", actions: [] },
-    { name: "Format", actions: formatActions },
-    { name: "Tools", actions: [] },
-    { name: "Help", actions: [] },
+    { name: "Файл", actions: fileActions },
+    { name: "Формат", actions: formatActions },
   ];
 
   return (
     <div className="docs-editor-chrome" ref={menuRef}>
       <div className="docs-title-bar">
         <div className="docs-title-bar-left">
-          <button aria-label="Main menu" className="docs-icon-button" onClick={onOpenHome} type="button">
-            <IconMenu />
-          </button>
-          <Link aria-label="Docs home" className="docs-logo-link" to="/">
-            <DocsLogoIcon className="docs-logo-small" />
-          </Link>
+          <button className="docs-secondary-action" onClick={onOpenHome} type="button">Мои статьи</button>
           <input
             className="docs-doc-title"
             onChange={(event) => onTitleChange(event.target.value)}
-            placeholder="Untitled document"
+            aria-label="Название статьи"
+            maxLength={200}
+            placeholder="Без названия"
             value={title}
           />
-          <div className={`docs-cloud-status ${saveState}`} title={saveLabel(saveState)}>
+          <div className={`docs-cloud-status ${saveState}`} role="status" aria-label={saveLabel(saveState)} title={saveLabel(saveState)}>
             <IconCloudDone />
           </div>
         </div>
 
         <div className="docs-title-bar-right">
+          <button aria-pressed={focusMode} className="docs-secondary-action article-focus-toggle" onClick={onToggleFocus} type="button">
+            Фокус
+          </button>
           <button className="docs-secondary-action" onClick={onSaveDraft} type="button">
-            Save draft
+            Сохранить
           </button>
           <button className="docs-secondary-action" onClick={onSaveAsDocx} type="button">
-            Save as DOCX
+            Сохранить DOCX
           </button>
           <button className="docs-share-button" onClick={onExportPdf} type="button">
-            Export PDF
+            Экспорт PDF
           </button>
         </div>
       </div>
 
-      <nav aria-label="Document menu" className="docs-menu-bar">
+      <nav aria-label="Меню редактора" className="docs-menu-bar">
         {menus.map((menu) => (
           <div className="docs-menu-wrap" key={menu.name}>
             <button
@@ -182,7 +178,7 @@ export function DocsEditorChrome({
                     type="button"
                   >
                     <span>{action.label}</span>
-                    {action.shortcut ? <span className="docs-menu-shortcut">{action.shortcut}</span> : null}
+                    {action.shortcut ? <span className="docs-menu-shortcut">{navigator.platform.startsWith("Mac") ? action.shortcut.replace("Ctrl+", "⌘").replace("Shift+", "⇧") : action.shortcut}</span> : null}
                   </button>
                 ))}
               </div>

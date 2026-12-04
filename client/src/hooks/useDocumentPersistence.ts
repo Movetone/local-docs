@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { updateDocument } from "../api/documents";
-import { DEFAULT_MARGINS, type DocumentRecord, type PageMargins, type SaveState } from "../types/document";
+import { type DocumentRecord, type PageMargins, type SaveState } from "../types/document";
 
 const AUTOSAVE_DEBOUNCE_MS = 800;
 
@@ -13,121 +13,90 @@ interface PendingUpdates {
 
 export function useDocumentPersistence(documentId: string | undefined, onTitleSaved?: (title: string) => void) {
   const [document, setDocument] = useState<DocumentRecord | null>(null);
-  const [title, setTitle] = useState("");
+  const [title, setTitleInput] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
   const debounceTimer = useRef<number | undefined>(undefined);
-  const pendingUpdates = useRef<PendingUpdates>({});
+  const pending = useRef<PendingUpdates>({});
+  const saving = useRef<Promise<void> | undefined>(undefined);
+  const titleSaved = useRef(onTitleSaved);
+  titleSaved.current = onTitleSaved;
 
   const applyDocument = useCallback((record: DocumentRecord) => {
     setDocument(record);
-    setTitle(record.title);
-    pendingUpdates.current = {};
+    setTitleInput(record.title);
     setSaveState("autosaved");
   }, []);
 
   const flushAutosave = useCallback(async () => {
-    if (!documentId || !document) {
+    window.clearTimeout(debounceTimer.current);
+    if (!documentId) {
+      return;
+    }
+    if (saving.current) {
+      return saving.current;
+    }
+    if (Object.keys(pending.current).length === 0) {
       return;
     }
 
-    const updates = pendingUpdates.current;
-    if (
-      updates.title === undefined &&
-      updates.content === undefined &&
-      updates.margins === undefined
-    ) {
-      return;
-    }
-
-    try {
+    const save = async () => {
       setSaveState("autosaving");
       setError(null);
-      const response = await updateDocument(documentId, updates);
-      pendingUpdates.current = {};
+
+      while (Object.keys(pending.current).length > 0) {
+        const updates = pending.current;
+        pending.current = {};
+
+        try {
+          const { document: saved } = await updateDocument(documentId, updates);
+          setDocument((current) => current && { ...current, updatedAt: saved.updatedAt });
+          if (updates.title !== undefined) {
+            titleSaved.current?.(saved.title);
+          }
+        } catch (saveError) {
+          pending.current = { ...updates, ...pending.current };
+          setSaveState("error");
+          setError(saveError instanceof Error ? saveError.message : "Не удалось сохранить статью");
+          throw saveError;
+        }
+      }
+
       setSaveState("autosaved");
-      setDocument((current) =>
-        current
-          ? {
-              ...current,
-              title: response.document.title,
-              margins: response.document.margins,
-              updatedAt: response.document.updatedAt,
-            }
-          : response.document,
-      );
-
-      if (updates.title !== undefined) {
-        onTitleSaved?.(response.document.title);
-      }
-    } catch (saveError) {
-      setSaveState("error");
-      setError(saveError instanceof Error ? saveError.message : "Failed to autosave document");
-      throw saveError;
-    }
-  }, [document, documentId, onTitleSaved]);
-
-  const queueAutosave = useCallback(
-    (updates: PendingUpdates, immediate = false): Promise<void> => {
-      pendingUpdates.current = {
-        ...pendingUpdates.current,
-        ...updates,
-      };
-
-      if (updates.title !== undefined) {
-        setTitle(updates.title);
-        setDocument((current) => (current ? { ...current, title: updates.title! } : current));
-      }
-
-      if (updates.content !== undefined) {
-        setDocument((current) => (current ? { ...current, content: updates.content! } : current));
-      }
-
-      if (updates.margins !== undefined) {
-        setDocument((current) => (current ? { ...current, margins: updates.margins! } : current));
-      }
-
-      setSaveState("dirty");
-
-      window.clearTimeout(debounceTimer.current);
-
-      if (immediate) {
-        return flushAutosave();
-      }
-
-      debounceTimer.current = window.setTimeout(() => {
-        void flushAutosave();
-      }, AUTOSAVE_DEBOUNCE_MS);
-
-      return Promise.resolve();
-    },
-    [flushAutosave],
-  );
-
-  useEffect(() => {
-    return () => {
-      window.clearTimeout(debounceTimer.current);
     };
-  }, []);
 
-  useEffect(() => {
-    if (!document || title === document.title) {
-      return;
+    saving.current = save();
+    try {
+      await saving.current;
+    } finally {
+      saving.current = undefined;
+    }
+  }, [documentId]);
+
+  const queueAutosave = useCallback((updates: PendingUpdates, immediate = false): Promise<void> => {
+    pending.current = { ...pending.current, ...updates };
+    setDocument((current) => current && { ...current, ...updates });
+    setSaveState("dirty");
+    window.clearTimeout(debounceTimer.current);
+
+    if (immediate) {
+      return flushAutosave();
     }
 
-    queueAutosave({ title });
-  }, [document, queueAutosave, title]);
+    debounceTimer.current = window.setTimeout(() => {
+      void flushAutosave().catch(() => undefined);
+    }, AUTOSAVE_DEBOUNCE_MS);
+    return Promise.resolve();
+  }, [flushAutosave]);
 
-  return {
-    document,
-    title,
-    setTitle,
-    saveState,
-    error,
-    setError,
-    applyDocument,
-    queueAutosave,
-    flushAutosave,
-    defaultMargins: DEFAULT_MARGINS,
-  };
+  const setTitle = useCallback((value: string) => {
+    setTitleInput(value);
+    void queueAutosave({ title: value.trim() || "Без названия" });
+  }, [queueAutosave]);
+
+  useEffect(() => () => {
+    void flushAutosave().catch(() => undefined);
+  }, [flushAutosave]);
+
+  return { document, title, setTitle, saveState, error, setError, applyDocument, queueAutosave, flushAutosave };
 }

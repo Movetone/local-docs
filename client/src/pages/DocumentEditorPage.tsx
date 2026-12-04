@@ -14,8 +14,12 @@ import { importDocumentFromFile } from "../utils/importDocument";
 import { printDocument } from "../utils/printDocument";
 
 export function DocumentEditorPage() {
-  const navigate = useNavigate();
   const { id } = useParams();
+  return <ArticleEditor key={id} id={id} />;
+}
+
+function ArticleEditor({ id }: { id?: string }) {
+  const navigate = useNavigate();
   const { openDocument, updateTabTitle, createTab } = useOpenDocuments();
   const [loading, setLoading] = useState(true);
   const [showMargins, setShowMargins] = useState(false);
@@ -32,6 +36,7 @@ export function DocumentEditorPage() {
     setError,
     applyDocument,
     queueAutosave,
+    flushAutosave,
   } = useDocumentPersistence(id, (savedTitle) => {
     if (id) {
       updateTabTitle(id, savedTitle);
@@ -81,7 +86,7 @@ export function DocumentEditorPage() {
 
     return {
       ...document,
-      title: title.trim() || "Untitled document",
+      title: title.trim() || "Без названия",
       content: editorRef.current.getJSON() as Record<string, unknown>,
     };
   }, [document, title]);
@@ -94,11 +99,12 @@ export function DocumentEditorPage() {
   );
 
   const handleSaveDraft = useCallback(async () => {
-    await queueAutosave(title !== document?.title ? { title } : {}, true);
-  }, [document?.title, queueAutosave, title]);
+    await flushAutosave();
+  }, [flushAutosave]);
 
   const handleOpenFile = useCallback(async () => {
     try {
+      await flushAutosave();
       setError(null);
       const picked = await openFileFromDisk({
         filters: [
@@ -126,7 +132,7 @@ export function DocumentEditorPage() {
     } catch (openError) {
       setError(openError instanceof Error ? openError.message : "Failed to open file");
     }
-  }, [navigate, setError]);
+  }, [flushAutosave, navigate, setError]);
 
   const handleSaveAsDocx = useCallback(async () => {
     const snapshot = buildSnapshot();
@@ -230,13 +236,13 @@ export function DocumentEditorPage() {
         margins={document.margins}
         onEditorReady={handleEditorReady}
         onExportPdf={() => void handleExportPdf()}
-        onNewDocument={() => void createTab()}
+        onNewDocument={() => void flushAutosave().then(createTab).catch((error: Error) => setError(error.message))}
         onOpenFile={() => void handleOpenFile()}
-        onOpenHome={() => navigate("/")}
+        onOpenHome={() => void flushAutosave().then(() => navigate("/")).catch(() => undefined)}
         onOpenMargins={() => setShowMargins(true)}
         onPrintPreview={() => setShowPrintPreview(true)}
         onSaveAsDocx={() => void handleSaveAsDocx()}
-        onSaveDraft={() => void handleSaveDraft()}
+        onSaveDraft={() => void handleSaveDraft().catch(() => undefined)}
         onTitleChange={setTitle}
         onUpdate={handleContentUpdate}
         saveState={saveState}

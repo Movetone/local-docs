@@ -39,6 +39,17 @@ import {
   IconUndo,
 } from "./icons/DocsIcons";
 
+const wordSegmenter = new Intl.Segmenter("ru", { granularity: "word" });
+
+function countText(editor: Editor) {
+  const text = editor.getText({ blockSeparator: "\n" });
+  let words = 0;
+  for (const segment of wordSegmenter.segment(text)) {
+    if (segment.isWordLike) words += 1;
+  }
+  return { words, characters: [...text].length };
+}
+
 interface RichTextEditorProps {
   documentId: string;
   title: string;
@@ -80,6 +91,8 @@ export function RichTextEditor({
 }: RichTextEditorProps) {
   const loadedDocumentId = useRef<string | null>(null);
 
+  const [focusMode, setFocusMode] = useState(false);
+  const [counts, setCounts] = useState({ words: 0, characters: 0 });
   const editor = useEditor({
     extensions: createEditorExtensions(),
     content,
@@ -90,6 +103,7 @@ export function RichTextEditor({
       },
     },
     onUpdate: ({ editor: currentEditor }) => {
+      setCounts(countText(currentEditor));
       onUpdate(currentEditor.getJSON() as Record<string, unknown>);
     },
   });
@@ -110,6 +124,7 @@ export function RichTextEditor({
     if (loadedDocumentId.current !== documentId) {
       loadedDocumentId.current = documentId;
       editor.commands.setContent(content);
+      setCounts(countText(editor));
     }
   }, [content, documentId, editor]);
 
@@ -126,9 +141,11 @@ export function RichTextEditor({
   }
 
   return (
-    <div className="docs-editor-layout">
+    <div className={focusMode ? "docs-editor-layout article-focus-mode" : "docs-editor-layout"}>
       <style>{getDocumentPreviewStyles()}</style>
       <DocsEditorChrome
+        focusMode={focusMode}
+        onToggleFocus={() => setFocusMode((current) => !current)}
         onNewDocument={onNewDocument}
         onOpenHome={onOpenHome}
         onOpenMargins={onOpenMargins}
@@ -153,6 +170,9 @@ export function RichTextEditor({
             <EditorContent editor={editor} />
           </div>
         </div>
+      </div>
+      <div className="article-counts" aria-label="Статистика статьи">
+        Слов: {counts.words} · Знаков: {counts.characters}
       </div>
     </div>
   );

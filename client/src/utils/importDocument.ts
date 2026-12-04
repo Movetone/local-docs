@@ -11,7 +11,8 @@ export interface ImportedDocument {
 }
 
 function titleFromFilename(filename: string): string {
-  const base = filename.replace(/\.[^.]+$/, "").trim();
+  const name = filename.split(/[\\/]/).at(-1) ?? filename;
+  const base = name.replace(/\.[^.]+$/, "").trim();
   return base || "Imported document";
 }
 

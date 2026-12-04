@@ -40,6 +40,7 @@ export function getDocument(id: string): Promise<{ document: DocumentRecord }> {
 export function updateDocument(
   id: string,
   updates: {
+    archived?: boolean;
     title?: string;
     content?: Record<string, unknown>;
     margins?: PageMargins;

@@ -77,7 +77,7 @@ export function OpenDocumentsProvider({ children }: { children: ReactNode }) {
   );
 
   const createTab = useCallback(async () => {
-    const response = await createDocument();
+    const response = await createDocument("Без названия");
     const tab = {
       id: response.document.id,
       title: response.document.title,

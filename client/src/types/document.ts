@@ -13,6 +13,7 @@ export const DEFAULT_MARGINS: PageMargins = {
 };
 
 export interface DocumentRecord {
+  archived?: boolean;
   id: string;
   title: string;
   content: Record<string, unknown>;
@@ -22,6 +23,7 @@ export interface DocumentRecord {
 }
 
 export interface DocumentSummary {
+  archived?: boolean;
   id: string;
   title: string;
   createdAt: string;
