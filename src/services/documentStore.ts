@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import { AppError } from "../middleware/errorHandler.js";
@@ -18,6 +18,47 @@ function documentPath(documentsDir: string, id: string): string {
   }
 
   return path.join(documentsDir, `${id}.json`);
+}
+
+const pendingWrites = new Map<string, Promise<unknown>>();
+
+async function serializeWrite<T>(file: string, write: () => Promise<T>): Promise<T> {
+  const previous = pendingWrites.get(file);
+  const pending = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(write);
+  pendingWrites.set(file, pending);
+  try {
+    return await pending;
+  } finally {
+    if (pendingWrites.get(file) === pending) {
+      pendingWrites.delete(file);
+    }
+  }
+}
+
+async function writeRecord(file: string, record: DocumentRecord): Promise<void> {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    const handle = await open(temporary, "wx", 0o600);
+    try {
+      await handle.writeFile(JSON.stringify(record, null, 2), "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(temporary, file);
+  } finally {
+    await unlink(temporary).catch(() => undefined);
+  }
+}
+
+async function readRecord(file: string, id: string): Promise<DocumentRecord> {
+  const record = JSON.parse(await readFile(file, "utf8")) as DocumentRecord | null;
+  if (!record || record.id !== id || typeof record.title !== "string" ||
+      typeof record.createdAt !== "string" || typeof record.updatedAt !== "string" ||
+      record.content?.type !== "doc") {
+    throw new SyntaxError("Invalid document record");
+  }
+  return normalizeRecord(record);
 }
 
 async function ensureDocumentsDir(documentsDir: string): Promise<void> {
@@ -44,6 +85,7 @@ function toSummary(record: DocumentRecord): DocumentSummary {
   return {
     id: record.id,
     title: record.title,
+    archived: record.archived,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -55,15 +97,21 @@ export async function listDocuments(documentsDir: string): Promise<DocumentSumma
   const entries = await readdir(documentsDir, { withFileTypes: true });
   const documents = await Promise.all(
     entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".json") &&
+        ID_PATTERN.test(entry.name.slice(0, -5)))
       .map(async (entry) => {
-        const raw = await readFile(path.join(documentsDir, entry.name), "utf8");
-        const record = normalizeRecord(JSON.parse(raw) as DocumentRecord);
-        return toSummary(record);
+        try {
+          return toSummary(await getDocument(documentsDir, entry.name.slice(0, -5)));
+        } catch (error) {
+          if (error instanceof AppError && error.statusCode === 404) {
+            return null;
+          }
+          throw error;
+        }
       }),
   );
 
-  return documents.sort(
+  return documents.filter((document) => document !== null).sort(
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
   );
 }
@@ -74,10 +122,18 @@ export async function getDocument(
 ): Promise<DocumentRecord> {
   await ensureDocumentsDir(documentsDir);
 
+  const file = documentPath(documentsDir, id);
   try {
-    const raw = await readFile(documentPath(documentsDir, id), "utf8");
-    return normalizeRecord(JSON.parse(raw) as DocumentRecord);
+    return await readRecord(file, id);
   } catch (error) {
+    if (error instanceof SyntaxError) {
+      try {
+        return await readRecord(`${file}.bak`, id);
+      } catch {
+        throw new AppError(500, "Document and recovery copy could not be read");
+      }
+    }
+
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new AppError(404, "Document not found");
     }
@@ -105,7 +161,7 @@ export async function createDocument(
     updatedAt: now,
   };
 
-  await writeFile(documentPath(documentsDir, record.id), JSON.stringify(record, null, 2), "utf8");
+  await writeRecord(documentPath(documentsDir, record.id), record);
   return record;
 }
 
@@ -113,34 +169,48 @@ export async function updateDocument(
   documentsDir: string,
   id: string,
   updates: {
+    archived?: boolean;
     title?: string;
     content?: Record<string, unknown>;
     margins?: PageMargins;
   },
 ): Promise<DocumentRecord> {
-  const existing = await getDocument(documentsDir, id);
-  const record: DocumentRecord = {
-    ...existing,
-    title: updates.title ?? existing.title,
-    content: updates.content ?? existing.content,
-    margins: updates.margins ?? existing.margins,
-    updatedAt: new Date().toISOString(),
-  };
+  const file = documentPath(documentsDir, id);
+  return serializeWrite(file, async () => {
+    const existing = await getDocument(documentsDir, id);
+    const record: DocumentRecord = {
+      ...existing,
+      archived: updates.archived ?? existing.archived,
+      title: updates.title ?? existing.title,
+      content: updates.content ?? existing.content,
+      margins: updates.margins ?? existing.margins,
+      updatedAt: new Date().toISOString(),
+    };
 
-  await writeFile(documentPath(documentsDir, id), JSON.stringify(record, null, 2), "utf8");
-  return record;
+    await writeRecord(`${file}.bak`, existing);
+    await writeRecord(file, record);
+    return record;
+  });
 }
 
 export async function deleteDocument(documentsDir: string, id: string): Promise<void> {
-  await ensureDocumentsDir(documentsDir);
-
-  try {
-    await unlink(documentPath(documentsDir, id));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new AppError(404, "Document not found");
+  const file = documentPath(documentsDir, id);
+  return serializeWrite(file, async () => {
+    try {
+      await unlink(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        throw new AppError(404, "Document not found");
+      }
+      throw error;
     }
 
-    throw error;
-  }
+    try {
+      await unlink(`${file}.bak`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
+  });
 }

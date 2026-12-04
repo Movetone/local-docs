@@ -23,8 +23,9 @@ const createDocumentSchema = z.object({
 });
 
 const updateDocumentSchema = z.object({
+  archived: z.boolean().optional(),
   title: z.string().trim().min(1).max(200).optional(),
-  content: z.record(z.unknown()).optional(),
+  content: z.record(z.unknown()).refine((content) => content.type === "doc").optional(),
   margins: marginsSchema.optional(),
 });
 
@@ -60,6 +61,7 @@ documentsRouter.patch("/:id", async (req, res) => {
   const updates = parseBody(updateDocumentSchema, req.body);
 
   if (
+    updates.archived === undefined &&
     updates.title === undefined &&
     updates.content === undefined &&
     updates.margins === undefined

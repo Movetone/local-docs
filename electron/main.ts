@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_PORT = 3847;
 const VITE_DEV_URL = "http://127.0.0.1:5173";
-const isDev = !app.isPackaged;
+const isDev = !app.isPackaged && process.env.NODE_ENV === "development";
+let backendUrl: Promise<string> | undefined;
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -83,7 +84,7 @@ async function loadHtmlInHiddenWindow(html: string): Promise<BrowserWindow> {
 
 async function startBackend(): Promise<string> {
   process.env.NODE_ENV = isDev ? "development" : "production";
-  process.env.PORT = String(SERVER_PORT);
+  process.env.PORT ??= String(SERVER_PORT);
   process.env.DOCUMENTS_DIR = path.join(app.getPath("userData"), "documents");
   process.env.CORS_ORIGIN =
     "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:3847,http://localhost:3847";
@@ -101,7 +102,8 @@ async function startBackend(): Promise<string> {
 }
 
 async function createMainWindow() {
-  const serverUrl = await startBackend();
+  backendUrl ??= startBackend();
+  const serverUrl = await backendUrl;
 
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -109,10 +111,10 @@ async function createMainWindow() {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: "Local Docs",
+    title: "Editorial Studio",
     autoHideMenuBar: true,
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       additionalArguments: [`--api-base=${serverUrl}`],
