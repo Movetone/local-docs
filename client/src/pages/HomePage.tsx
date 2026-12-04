@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { createDocument, listDocuments, updateDocument } from "../api/documents";
+import { UpdatesPanel } from "../components/editorial/UpdatesPanel";
 import type { DocumentSummary } from "../types/document";
 
 const dateFormat = new Intl.DateTimeFormat("ru", { dateStyle: "medium", timeStyle: "short" });
@@ -19,7 +20,12 @@ export function HomePage() {
   useEffect(() => {
     let active = true;
     listDocuments()
-      .then(({ documents }) => { if (active) setDocuments(documents); })
+      .then(({ documents }) => {
+        if (active) {
+          setDocuments(documents);
+          void window.electronAPI?.confirmStart().catch((error: Error) => setError(error.message));
+        }
+      })
       .catch((error: Error) => { if (active) setError(error.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -60,6 +66,7 @@ export function HomePage() {
     <main className="article-library">
       <aside className="article-library-sidebar" aria-label="Разделы библиотеки">
         <div className="article-library-brand">Editorial Studio</div>
+        <Link to="/editorial">Моя редакция</Link>
         <button type="button" aria-pressed={!showArchive} onClick={() => setShowArchive(false)}>Мои статьи</button>
         <button type="button" aria-pressed={showArchive} onClick={() => setShowArchive(true)}>Архив</button>
       </aside>
@@ -70,6 +77,7 @@ export function HomePage() {
             Новая статья
           </button>
         </header>
+        <UpdatesPanel compact />
         <input aria-label="Поиск по названию" className="article-library-search" type="search"
           placeholder="Поиск по названию" value={query} onChange={(event) => setQuery(event.target.value)} />
         {error && <div className="docs-banner error" role="alert">{error}</div>}

@@ -1,17 +1,17 @@
 {
   "name": "local-docs",
-  "version": "1.0.0",
-  "description": "Local-first document editor with rich text, autosave, and DOCX/PDF export",
+  "version": "0.1.0-beta.1",
+  "description": "Локальный редактор статей для macOS",
   "license": "MIT",
   "author": "gabecodez",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gabecodez/local-docs.git"
+    "url": "https://github.com/Movetone/local-docs.git"
   },
   "bugs": {
-    "url": "https://github.com/gabecodez/local-docs/issues"
+    "url": "https://github.com/Movetone/local-docs/issues"
   },
-  "homepage": "https://github.com/gabecodez/local-docs#readme",
+  "homepage": "https://github.com/Movetone/local-docs",
   "keywords": [
     "document-editor",
     "rich-text",
@@ -39,11 +39,12 @@
     "dist": "npm run build && electron-builder",
     "typecheck": "tsc --noEmit && tsc -p electron/tsconfig.json --noEmit && npm run typecheck --workspace client",
     "test": "tsx --test tests/*.test.ts",
-    "test:desktop": "node tests/desktop-smoke.mjs"
+    "test:desktop": "node tests/desktop-smoke.mjs",
+    "lint": "eslint ."
   },
   "build": {
     "appId": "com.localdocs.app",
-    "productName": "Local Docs",
+    "productName": "Editorial Studio",
     "directories": {
       "output": "release"
     },
@@ -57,7 +58,10 @@
       "target": "nsis"
     },
     "mac": {
-      "target": "dmg"
+      "target": [
+        "dmg",
+        "zip"
+      ]
     },
     "linux": {
       "target": "AppImage"
@@ -70,10 +74,11 @@
     "compression": "^1.8.0",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
+    "electron-updater": "6.8.11",
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.1.0",
-    "zod": "^3.25.28"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/compression": "^1.7.5",
@@ -82,11 +87,13 @@
     "@types/node": "^22.15.21",
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
-    "electron": "^36.3.2",
+    "electron": "45.6.1",
     "electron-builder": "^26.0.12",
+    "eslint": "^9.39.5",
     "playwright-core": "1.65.2",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
+    "typescript-eslint": "^8.74.0",
     "wait-on": "^8.0.3"
   }
 }

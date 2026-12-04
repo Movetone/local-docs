@@ -17,13 +17,14 @@ function titleFromFilename(filename: string): string {
 }
 
 function parseStoredDocument(raw: unknown, filename: string): ImportedDocument {
-  const record = raw as Partial<DocumentRecord>;
+  const record = raw as Partial<DocumentRecord> | null;
 
-  if (!record.content || typeof record.content !== "object") {
+  if (!record?.content || typeof record.content !== "object") {
     throw new Error("Invalid document file: missing editor content");
   }
 
   return {
+    ...record,
     title: typeof record.title === "string" && record.title.trim() ? record.title : titleFromFilename(filename),
     content: record.content as Record<string, unknown>,
     margins: record.margins ?? DEFAULT_MARGINS,

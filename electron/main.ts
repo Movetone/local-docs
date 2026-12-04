@@ -1,17 +1,46 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { unlink, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { registerDraftJournal } from "./draftJournal.js";
+import { registerUpdates } from "./updates.js";
+import { registerEditorialAi } from "./editorialAi.js";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_PORT = 3847;
 const VITE_DEV_URL = "http://127.0.0.1:5173";
+const sessionToken = randomUUID();
 const isDev = !app.isPackaged && process.env.NODE_ENV === "development";
 let backendUrl: Promise<string> | undefined;
 
 let mainWindow: BrowserWindow | null = null;
+let closeConfirmed = false;
+let rendererReady = false;
+let awaitingClose = false;
+let flushRequest: { id: string; finish: (successful: boolean) => void; promise: Promise<void> } | undefined;
+
+function flushRenderer(): Promise<void> {
+  if (!mainWindow || mainWindow.isDestroyed() || !rendererReady) return Promise.resolve();
+  if (flushRequest) return flushRequest.promise;
+  const id = randomUUID();
+  let finish!: (successful: boolean) => void;
+  const promise = new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => finish(false), 12_000);
+    finish = (successful) => {
+      clearTimeout(timeout);
+      flushRequest = undefined;
+      if (successful) resolve();
+      else reject(new Error("Не удалось сохранить открытый документ"));
+    };
+  });
+  flushRequest = { id, finish, promise };
+  mainWindow.webContents.send("editorial:flush", id);
+  return promise;
+}
 
 interface StartedServer {
   port: number;
@@ -43,13 +72,16 @@ async function loadHtmlInHiddenWindow(html: string): Promise<BrowserWindow> {
     show: false,
     width: 816,
     height: 1056,
-    webPreferences: {
-      sandbox: false,
-    },
+    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
   });
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  const policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">';
+  html = html.replace(/<head>/i, `<head>${policy}`);
+  if (!html.includes(policy)) html = policy + html;
 
   const tempPath = path.join(tmpdir(), `local-docs-${randomUUID()}.html`);
-  await writeFile(tempPath, html, "utf8");
+  await writeFile(tempPath, html, { encoding: "utf8", mode: 0o600, flag: "wx" });
 
   try {
     await new Promise<void>((resolve, reject) => {
@@ -75,6 +107,9 @@ async function loadHtmlInHiddenWindow(html: string): Promise<BrowserWindow> {
         requestAnimationFrame(() => requestAnimationFrame(resolve));
       })
     `);
+  } catch (error) {
+    window.destroy();
+    throw error;
   } finally {
     void unlink(tempPath).catch(() => undefined);
   }
@@ -83,6 +118,7 @@ async function loadHtmlInHiddenWindow(html: string): Promise<BrowserWindow> {
 }
 
 async function startBackend(): Promise<string> {
+  process.env.EDITORIAL_DESKTOP_TOKEN = sessionToken;
   process.env.NODE_ENV = isDev ? "development" : "production";
   process.env.PORT ??= String(SERVER_PORT);
   process.env.DOCUMENTS_DIR = path.join(app.getPath("userData"), "documents");
@@ -104,6 +140,7 @@ async function startBackend(): Promise<string> {
 async function createMainWindow() {
   backendUrl ??= startBackend();
   const serverUrl = await backendUrl;
+  closeConfirmed = false;
 
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -117,10 +154,34 @@ async function createMainWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      additionalArguments: [`--api-base=${serverUrl}`],
+      additionalArguments: [`--api-base=${serverUrl}`, `--editorial-token=${sessionToken}`],
     },
   });
 
+  mainWindow.on("close", (event) => {
+    const window = mainWindow;
+    if (!window || closeConfirmed || window.webContents.isCrashed() || !rendererReady) return;
+    event.preventDefault();
+    if (awaitingClose) return;
+    awaitingClose = true;
+    void flushRenderer().then(() => {
+      closeConfirmed = true;
+      window.close();
+    }).catch(() => {
+      if (!window.isDestroyed()) {
+        void dialog.showMessageBox(window, {
+          type: "warning", message: "Последние изменения не сохранены",
+          detail: "Попробуйте сохранить статью вручную и закройте окно ещё раз.",
+        });
+      }
+    }).finally(() => { awaitingClose = false; });
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    rendererReady = false;
+  });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
   mainWindow.once("ready-to-show", () => {
     mainWindow?.show();
   });
@@ -193,9 +254,19 @@ function registerFileHandlers() {
 
   ipcMain.handle("download-file", async (_event, payload: SaveFilePayload) => {
     const downloadsDir = app.getPath("downloads");
-    const filePath = path.join(downloadsDir, payload.defaultName);
-    await writeFile(filePath, Buffer.from(payload.data));
-    return { canceled: false, filePath };
+    const { name, ext } = path.parse(path.basename(payload.defaultName));
+    const data = Buffer.from(payload.data);
+    for (let index = 0; index < 1000; index += 1) {
+      const filename = index ? `${name} (${index + 1})${ext}` : `${name}${ext}`;
+      const filePath = path.join(downloadsDir, filename);
+      try {
+        await writeFile(filePath, data, { flag: "wx", mode: 0o600 });
+        return { canceled: false, filePath };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+    }
+    throw new Error("Выберите другое имя для экспорта");
   });
 
   ipcMain.handle("generate-pdf", async (_event, payload: { html: string }) => {
@@ -206,7 +277,6 @@ function registerFileHandlers() {
         printBackground: true,
         pageSize: "Letter",
         margins: {
-          marginType: "custom",
           top: 0,
           bottom: 0,
           left: 0,
@@ -221,8 +291,50 @@ function registerFileHandlers() {
   });
 }
 
+if (app.isPackaged && !process.argv.some((value) => value.startsWith("--user-data-dir"))) {
+  const legacy = path.join(app.getPath("appData"), "Local Docs");
+  if (existsSync(path.join(legacy, "documents"))) app.setPath("userData", legacy);
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+}
+
+app.on("second-instance", () => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    void createMainWindow().catch(() => undefined);
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
+
 app.whenReady().then(() => {
   registerFileHandlers();
+  registerEditorialAi(() => mainWindow);
+  registerDraftJournal(() => mainWindow, app.getPath("userData"));
+  const store = () => import(pathToFileURL(path.join(app.getAppPath(), "dist", "services", "documentStore.js")).href);
+  registerUpdates({
+    window: () => mainWindow,
+    flush: flushRenderer,
+    pause: async () => { await (await store()).pauseDocumentWrites(); },
+    resume: async () => { (await store()).resumeDocumentWrites(); },
+    validate: async () => {
+      const documents = path.join(app.getPath("userData"), "documents");
+      await (await store()).listDocuments(documents);
+      const settingsPath = path.join(app.getAppPath(), "dist", "services", "editorialSettings.js");
+      await (await import(pathToFileURL(settingsPath).href)).readSettings(documents);
+    },
+    allowClose: (confirmed) => { closeConfirmed = confirmed; },
+  });
+  ipcMain.on("editorial:ready", (event) => {
+    if (event.sender === mainWindow?.webContents) rendererReady = true;
+  });
+  ipcMain.on("editorial:flushed", (event, request: string, successful: boolean) => {
+    if (event.sender === mainWindow?.webContents && flushRequest?.id === request) {
+      flushRequest.finish(successful);
+    }
+  });
 
   void createMainWindow().catch((error: unknown) => {
     console.error("Failed to start Local Docs:", error);
@@ -237,6 +349,22 @@ app.whenReady().then(() => {
       });
     }
   });
+});
+
+app.on("before-quit", (event) => {
+  if (closeConfirmed || !rendererReady || !mainWindow || mainWindow.webContents.isCrashed()) return;
+  event.preventDefault();
+  if (awaitingClose) return;
+  awaitingClose = true;
+  void flushRenderer().then(() => {
+    closeConfirmed = true;
+    app.quit();
+  }).catch(() => {
+    if (mainWindow) void dialog.showMessageBox(mainWindow, {
+      type: "warning", message: "Последние изменения не сохранены",
+      detail: "Попробуйте сохранить статью вручную и выйдите из приложения ещё раз.",
+    });
+  }).finally(() => { awaitingClose = false; });
 });
 
 app.on("window-all-closed", () => {

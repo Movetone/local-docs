@@ -22,7 +22,8 @@ function documentPath(documentsDir: string, id: string): string {
 
 const pendingWrites = new Map<string, Promise<unknown>>();
 
-async function serializeWrite<T>(file: string, write: () => Promise<T>): Promise<T> {
+export async function serializeWrite<T>(file: string, write: () => Promise<T>): Promise<T> {
+  if (writesPaused) throw new AppError(503, "Выполняется резервное копирование");
   const previous = pendingWrites.get(file);
   const pending = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(write);
   pendingWrites.set(file, pending);
@@ -35,7 +36,7 @@ async function serializeWrite<T>(file: string, write: () => Promise<T>): Promise
   }
 }
 
-async function writeRecord(file: string, record: DocumentRecord): Promise<void> {
+export async function writeRecord(file: string, record: unknown): Promise<void> {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     const handle = await open(temporary, "wx", 0o600);
@@ -57,6 +58,9 @@ async function readRecord(file: string, id: string): Promise<DocumentRecord> {
       typeof record.createdAt !== "string" || typeof record.updatedAt !== "string" ||
       record.content?.type !== "doc") {
     throw new SyntaxError("Invalid document record");
+  }
+  if (record.schemaVersion !== undefined && record.schemaVersion !== 1) {
+    throw new AppError(409, "Статья сохранена более новой версией Editorial Studio");
   }
   return normalizeRecord(record);
 }
@@ -145,51 +149,90 @@ export async function getDocument(
 export async function createDocument(
   documentsDir: string,
   title = "Untitled document",
+  imported?: Partial<Pick<DocumentRecord, "archived" | "content" | "margins" | "details" | "sources" | "messages" | "revisions">>,
 ): Promise<DocumentRecord> {
   await ensureDocumentsDir(documentsDir);
 
   const now = new Date().toISOString();
   const record: DocumentRecord = {
-    id: randomUUID(),
-    title,
     content: {
       type: "doc",
       content: [{ type: "paragraph" }],
     },
     margins: { ...DEFAULT_MARGINS },
+    ...imported,
+    id: randomUUID(),
+    title,
+    schemaVersion: 1,
     createdAt: now,
     updatedAt: now,
   };
 
-  await writeRecord(documentPath(documentsDir, record.id), record);
+  const file = documentPath(documentsDir, record.id);
+  await serializeWrite(file, () => writeRecord(file, record));
   return record;
 }
 
-export async function updateDocument(
+type DocumentUpdates = Partial<Pick<DocumentRecord, "archived" | "title" | "content" | "margins" | "details" | "sources">>;
+
+export async function mutateDocument(
   documentsDir: string,
   id: string,
-  updates: {
-    archived?: boolean;
-    title?: string;
-    content?: Record<string, unknown>;
-    margins?: PageMargins;
-  },
+  mutate: (existing: DocumentRecord) => DocumentRecord,
 ): Promise<DocumentRecord> {
   const file = documentPath(documentsDir, id);
   return serializeWrite(file, async () => {
     const existing = await getDocument(documentsDir, id);
-    const record: DocumentRecord = {
-      ...existing,
-      archived: updates.archived ?? existing.archived,
-      title: updates.title ?? existing.title,
-      content: updates.content ?? existing.content,
-      margins: updates.margins ?? existing.margins,
-      updatedAt: new Date().toISOString(),
-    };
-
+    const updated = mutate(existing);
+    if (updated === existing) return existing;
+    const record: DocumentRecord = { ...updated, schemaVersion: 1, updatedAt: new Date().toISOString() };
     await writeRecord(`${file}.bak`, existing);
     await writeRecord(file, record);
     return record;
+  });
+}
+
+function retainRevisions(record: DocumentRecord, force: boolean) {
+  const existing = record.revisions ?? [];
+  const last = existing[0];
+  if (!force && last && Date.now() - Date.parse(last.createdAt) < 300_000) {
+    return existing;
+  }
+
+  const snapshot = {
+    id: randomUUID(), createdAt: record.updatedAt, title: record.title,
+    content: record.content, margins: record.margins,
+  };
+  if (last && last.title === snapshot.title && JSON.stringify(last.content) === JSON.stringify(snapshot.content) &&
+    JSON.stringify(last.margins) === JSON.stringify(snapshot.margins)) return existing;
+  const versions = [snapshot, ...existing].slice(0, 30);
+  let bytes = 0;
+  return versions.filter((version, index) => {
+    bytes += Buffer.byteLength(JSON.stringify(version));
+    return index === 0 || bytes <= 16_000_000;
+  });
+}
+
+export function updateDocument(documentsDir: string, id: string, updates: DocumentUpdates) {
+  return mutateDocument(documentsDir, id, (document) => {
+    const changed = Object.entries(updates).some(([key, value]) =>
+      JSON.stringify(document[key as keyof DocumentRecord]) !== JSON.stringify(value));
+    if (!changed) return document;
+    const snapshot = ["title", "content", "margins"].some((key) =>
+      key in updates && JSON.stringify(document[key as keyof DocumentRecord]) !==
+        JSON.stringify(updates[key as keyof DocumentUpdates]));
+    return { ...document, ...updates, revisions: snapshot ? retainRevisions(document, false) : document.revisions };
+  });
+}
+
+export function checkpointDocument(documentsDir: string, id: string, revisionId?: string) {
+  return mutateDocument(documentsDir, id, (document) => {
+    const revisions = retainRevisions(document, true);
+    if (!revisionId) return { ...document, revisions };
+    const revision = document.revisions?.find(({ id }) => id === revisionId);
+    if (!revision) throw new AppError(404, "Версия не найдена");
+    const { title, content, margins } = revision;
+    return { ...document, title, content, margins, revisions };
   });
 }
 
@@ -213,4 +256,15 @@ export async function deleteDocument(documentsDir: string, id: string): Promise<
       }
     }
   });
+}
+
+let writesPaused = false;
+
+export async function pauseDocumentWrites() {
+  writesPaused = true;
+  await Promise.allSettled(pendingWrites.values());
+}
+
+export function resumeDocumentWrites() {
+  writesPaused = false;
 }

@@ -18,7 +18,6 @@ import {
   pageMarginPaddingStyle,
 } from "../utils/documentLayout";
 import { DocsEditorChrome } from "./docs/DocsEditorChrome";
-import { DocumentTabBar } from "./DocumentTabBar";
 import {
   IconAlignCenter,
   IconAlignLeft,
@@ -68,6 +67,9 @@ interface RichTextEditorProps {
   onOpenMargins: () => void;
   onNewDocument: () => void;
   onOpenHome: () => void;
+  focusMode: boolean;
+  onToggleFocus: () => void;
+  onExportText: (format: "txt" | "json") => void;
 }
 
 export function RichTextEditor({
@@ -88,10 +90,12 @@ export function RichTextEditor({
   onOpenMargins,
   onNewDocument,
   onOpenHome,
+  focusMode,
+  onToggleFocus,
+  onExportText,
 }: RichTextEditorProps) {
   const loadedDocumentId = useRef<string | null>(null);
 
-  const [focusMode, setFocusMode] = useState(false);
   const [counts, setCounts] = useState({ words: 0, characters: 0 });
   const editor = useEditor({
     extensions: createEditorExtensions(),
@@ -145,7 +149,8 @@ export function RichTextEditor({
       <style>{getDocumentPreviewStyles()}</style>
       <DocsEditorChrome
         focusMode={focusMode}
-        onToggleFocus={() => setFocusMode((current) => !current)}
+        onToggleFocus={onToggleFocus}
+        onExportText={onExportText}
         onNewDocument={onNewDocument}
         onOpenHome={onOpenHome}
         onOpenMargins={onOpenMargins}
@@ -159,7 +164,6 @@ export function RichTextEditor({
         title={title}
         toolbar={<EditorToolbar editor={editor} onPrintPreview={onPrintPreview} />}
       />
-      <DocumentTabBar />
 
       <div className="docs-canvas-scroll">
         <div className="docs-canvas">
@@ -183,7 +187,7 @@ interface EditorToolbarProps {
   onPrintPreview: () => void;
 }
 
-function EditorToolbar({ editor, onPrintPreview }: EditorToolbarProps) {
+export function EditorToolbar({ editor, onPrintPreview }: EditorToolbarProps) {
   const [, forceUpdate] = useState(0);
 
   useEffect(() => {

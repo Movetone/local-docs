@@ -17,12 +17,14 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - run: npx electron-builder --mac --dir -c.mac.identity=null --publish never
       - name: Test the packaged app
         run: |
-          executable=$(find release -path '*/Contents/MacOS/Local Docs' -type f -print -quit)
+          executable=$(find release -path '*/Contents/MacOS/Editorial Studio' -type f -print -quit)
           test -n "$executable"
           npm run test:desktop -- "$PWD/$executable"

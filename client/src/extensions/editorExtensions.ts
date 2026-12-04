@@ -11,8 +11,11 @@ import StarterKit from "@tiptap/starter-kit";
 import { FontSize } from "../extensions/fontSize";
 import { TabIndent } from "../extensions/tabIndent";
 
+import { EditorialChecks } from "./editorialChecks";
+
 export function createEditorExtensions() {
   return [
+    EditorialChecks,
     StarterKit.configure({
       heading: {
         levels: [1, 2, 3],

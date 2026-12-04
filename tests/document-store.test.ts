@@ -51,3 +51,65 @@ async function temporaryFolder(t: TestContext) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
 }
+
+test("checkpoint restore preserves the latest draft and article metadata", async (t) => {
+  const { checkpointDocument } = await import("../src/services/documentStore.js");
+  const folder = await temporaryFolder(t);
+  const document = await createDocument(folder, "Первая версия");
+  await updateDocument(folder, document.id, { title: "Вторая версия" });
+  const checkpoint = await checkpointDocument(folder, document.id);
+  const id = checkpoint.revisions?.[0]?.id;
+  assert.ok(id);
+  const details = { topic: "Мода", genre: "Колонка", preset: "Редактура" } as const;
+  await updateDocument(folder, document.id, { title: "Третья версия", details });
+  const restored = await checkpointDocument(folder, document.id, id);
+  assert.equal(restored.title, "Вторая версия");
+  assert.equal(restored.revisions?.[0]?.title, "Третья версия");
+  assert.deepEqual(restored.details, details);
+});
+
+test("snapshot freeze drains pending changes and prevents writes during a backup", async (t) => {
+  const { pauseDocumentWrites, resumeDocumentWrites } = await import("../src/services/documentStore.js");
+  const folder = await temporaryFolder(t);
+  const document = await createDocument(folder);
+  const writing = updateDocument(folder, document.id, { title: "Запись до копирования" });
+  await pauseDocumentWrites();
+  t.after(resumeDocumentWrites);
+  assert.equal((await writing).title, "Запись до копирования");
+  await assert.rejects(updateDocument(folder, document.id, { title: "Во время копирования" }), { statusCode: 503 });
+  assert.equal((await getDocument(folder, document.id)).title, "Запись до копирования");
+});
+
+test("editorial rules are versioned and restorable independently of model settings", async (t) => {
+  const { readSettings, saveSettings } = await import("../src/services/editorialSettings.js");
+  const folder = await temporaryFolder(t);
+  const initial = await readSettings(folder);
+  const first = await saveSettings(folder, { ...initial, profile: { ...initial.profile, author: "Точный стиль" } });
+  const second = await saveSettings(folder, { ...first, model: "fixture", profile: { ...first.profile, author: "Другие правила" } });
+  const id = second.versions[0]?.id;
+  assert.ok(id);
+  const restored = await saveSettings(folder, { versionId: id });
+  assert.equal(restored.profile.author, "Точный стиль");
+  assert.equal(restored.model, "fixture");
+  assert.equal((await readSettings(folder)).versions[0]?.profile.author, "Другие правила");
+});
+
+test("a copied workspace includes settings, article and attachment data", async (t) => {
+  const { createBackup } = await import("../electron/recovery.js");
+  const { readSettings, saveSettings } = await import("../src/services/editorialSettings.js");
+  const folder = await temporaryFolder(t);
+  const library = path.join(folder, "documents");
+  const source = { id: "a38b944a-6b0b-4ae2-9108-e340ca941225", title: "Тестовый источник", url: "",
+    publishedAt: "", accessedAt: "", excerpt: "", kind: "Факт", status: "Не проверен",
+    attachment: { name: "report.txt", data: "YWJj" } } as const;
+  const article = await createDocument(library, "Вложение", { sources: [source] });
+  const settings = await readSettings(library);
+  await saveSettings(library, { ...settings, model: "test-local" });
+  await writeFile(path.join(library, "ignored.tmp"), "unfinished");
+  const copy = await createBackup(folder, "0.1.0-beta.1", false);
+  const { files } = JSON.parse(await readFile(path.join(copy.path, "manifest.json"), "utf8"));
+  assert.equal(files.length, 2);
+  assert.equal((await readSettings(path.join(copy.path, "documents"))).model, "test-local");
+  const imported = await getDocument(path.join(copy.path, "documents"), article.id);
+  assert.deepEqual(imported.sources?.[0]?.attachment, source.attachment);
+});

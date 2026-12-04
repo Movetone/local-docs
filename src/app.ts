@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import compression from "compression";
 import cors from "cors";
 import express from "express";
@@ -9,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { documentsRouter } from "./routes/documents.js";
+import { editorialRouter } from "./routes/editorial.js";
 import { healthRouter } from "./routes/health.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -32,17 +34,28 @@ export function createApp() {
     }),
   );
   app.use(compression());
-  app.use(express.json({ limit: "10mb" }));
+
   app.use(
     rateLimit({
       windowMs: 15 * 60 * 1000,
-      max: 300,
+      max: 5000,
       standardHeaders: true,
       legacyHeaders: false,
     }),
   );
 
+  app.use("/api", (req, res, next) => {
+    const expected = process.env.EDITORIAL_DESKTOP_TOKEN;
+    if (!expected) return next();
+    const provided = Buffer.from(req.get("X-Editorial-Session") ?? "");
+    const token = Buffer.from(expected);
+    if (provided.length === token.length && timingSafeEqual(provided, token)) return next();
+    res.status(403).json({ error: "Доступ разрешён только из редактора" });
+  });
+  app.use("/api/documents/import", express.json({ limit: "40mb" }));
+  app.use(express.json({ limit: "10mb" }));
   app.use(healthRouter);
+  app.use("/api/editorial", editorialRouter);
   app.use("/api/documents", documentsRouter);
 
   if (env.NODE_ENV === "production") {

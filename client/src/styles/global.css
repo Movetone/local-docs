@@ -1275,3 +1275,254 @@ a {
   color: #615b52;
   font-size: .8rem;
 }
+
+.article-library-sidebar a {
+  border-radius: 7px;
+  padding: 8px 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.article-library-sidebar a:hover,
+.article-library-sidebar a[aria-current] {
+  background: #e7e2d9;
+}
+
+.editorial-settings h1 {
+  font: 400 38px/1.2 Georgia, serif;
+  margin: 0 0 20px;
+}
+
+.editorial-settings fieldset {
+  margin: 0 0 18px;
+  padding: 16px;
+  border: 1px solid #dedbd4;
+  border-radius: 8px;
+}
+
+.editorial-settings legend {
+  padding: 0 8px;
+  font-weight: 600;
+}
+
+.editorial-settings label,
+.article-panel label {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.editorial-settings textarea,
+.editorial-settings input:not([type="checkbox"]),
+.editorial-settings select,
+.article-panel textarea,
+.article-panel select,
+.article-panel input:not([type="checkbox"]),
+.article-sidebar input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #d9d4cb;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.editorial-settings textarea,
+.article-panel textarea {
+  resize: vertical;
+}
+
+.editorial-settings .editorial-checkbox,
+.article-panel .editorial-checkbox {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.editorial-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 10px;
+}
+
+.article-workspace {
+  display: flex;
+  min-height: 100vh;
+  background: #eeece7;
+}
+
+.article-workspace-editor {
+  min-width: 0;
+  flex: 1;
+}
+
+.article-workspace-nav {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  background: #efede8;
+  border-bottom: 1px solid #dedbd4;
+  color: #4e493f;
+}
+
+.article-workspace-nav button,
+.article-panel button,
+.article-sidebar button {
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid #d9d4cb;
+  border-radius: 6px;
+  background: #fff;
+  color: #292720;
+  font: inherit;
+  font-size: .85rem;
+  cursor: pointer;
+}
+
+.article-workspace-nav button[aria-pressed="true"],
+.article-panel button[aria-pressed="true"],
+.article-sidebar button[aria-current] {
+  background: #e5e1d8;
+}
+
+.article-workspace :where(button):disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.article-sidebar,
+.article-panel {
+  position: sticky;
+  top: 0;
+  max-height: 100vh;
+  overflow: auto;
+  align-self: start;
+  flex: 0 0 208px;
+  padding: 14px;
+  background: #faf9f6;
+  color: #292720;
+  border-right: 1px solid #dedbd4;
+}
+
+.article-panel {
+  flex-basis: 316px;
+  border-right: 0;
+  border-left: 1px solid #dedbd4;
+}
+
+.article-sidebar nav,
+.article-panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.editorial-card-list {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+
+.editorial-card-list li,
+.editorial-proposal {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid #dedbd4;
+  overflow-wrap: anywhere;
+}
+
+.editorial-card-list small {
+  color: #615b52;
+}
+
+.editorial-card-list p,
+.editorial-response {
+  white-space: pre-wrap;
+  margin: 0;
+}
+
+.editorial-proposal del,
+.editorial-proposal ins {
+  display: block;
+  padding: 4px 6px;
+  white-space: pre-wrap;
+}
+
+.editorial-proposal del { background: #f8e0db; }
+.editorial-proposal ins { background: #e3eadb; }
+.editorial-error { color: #9b302a; }
+.editorial-highlight { background: #f6e3a8; }
+
+.article-workspace[data-panel="true"] .docs-doc-title {
+  width: min(220px, 16vw);
+}
+
+@media (max-width: 1150px) {
+  .article-workspace[data-panel="true"] .docs-title-bar {
+    flex-wrap: wrap;
+  }
+
+  .article-sidebar {
+    flex-basis: 170px;
+  }
+
+  .article-panel {
+    flex-basis: 270px;
+  }
+}
+
+.editorial-updates,
+.workspace-update-banner {
+  border: 1px solid #dedbd4;
+  border-radius: 8px;
+  background: #f3f0e9;
+  padding: 12px;
+  margin-block: 16px;
+}
+
+.editorial-updates h2 {
+  margin-top: 0;
+  font: 400 22px/1.2 Georgia, serif;
+}
+
+.article-panel .docs-toolbar {
+  flex-wrap: wrap;
+  overflow: visible;
+  height: auto;
+  background: transparent;
+  gap: 8px;
+}
+
+.article-panel .docs-toolbar-divider {
+  display: none;
+}
+
+.article-panel .docs-toolbar-group {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 780px) {
+  .article-workspace {
+    flex-wrap: wrap;
+  }
+
+  .article-workspace-editor {
+    flex-basis: 100%;
+  }
+
+  .article-sidebar,
+  .article-panel {
+    position: static;
+    flex: 1 1 100%;
+    max-height: none;
+  }
+}

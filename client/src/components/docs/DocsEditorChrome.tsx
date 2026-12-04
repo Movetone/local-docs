@@ -26,6 +26,7 @@ interface DocsEditorChromeProps {
   onOpenHome: () => void;
   toolbar: ReactNode;
   focusMode: boolean;
+  onExportText: (format: "txt" | "json") => void;
   onToggleFocus: () => void;
 }
 
@@ -58,6 +59,7 @@ export function DocsEditorChrome({
   onOpenHome,
   toolbar,
   focusMode,
+  onExportText,
   onToggleFocus,
 }: DocsEditorChromeProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -109,6 +111,8 @@ export function DocsEditorChrome({
     { label: "Сохранить", shortcut: "Ctrl+S", onClick: onSaveDraft },
     { label: "Сохранить DOCX…", shortcut: "Ctrl+Shift+S", onClick: onSaveAsDocx },
     { label: "Экспорт PDF…", onClick: onExportPdf },
+    { label: "Экспорт TXT…", onClick: () => onExportText("txt") },
+    { label: "Экспорт статьи (JSON)…", onClick: () => onExportText("json") },
     { label: "Предпросмотр печати", shortcut: "Ctrl+P", onClick: onPrintPreview },
   ];
 
